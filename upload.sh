@@ -8,8 +8,18 @@ gh auth setup-git
 [ -d .git ] || git init -b main
 git config user.name >/dev/null || git config user.name "Kira"
 git config user.email >/dev/null || git config user.email "kira@users.noreply.github.com"
+# Kunci APK dibuat sekali, disimpan sebagai secret (tidak ikut terunggah ke kode)
+KUNCI="$HOME/kira-kunci.keystore"
+buat_kunci(){
+  command -v keytool >/dev/null || pkg install -y openjdk-17
+  [ -f "$KUNCI" ] || keytool -genkeypair -keystore "$KUNCI" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kira AI"
+}
 git add .
 git diff --cached --quiet || git commit -m "Kira AI $(date '+%d-%m %H:%M')"
+# Pasang secret sebelum push supaya build pertama sudah memakainya
+if gh repo view kira-ai >/dev/null 2>&1 && ! gh secret list -R "$(gh api user -q .login)/kira-ai" | grep -q DEBUG_KEYSTORE; then
+  buat_kunci; base64 -w0 "$KUNCI" | gh secret set DEBUG_KEYSTORE -R "$(gh api user -q .login)/kira-ai"
+fi
 if git remote get-url origin >/dev/null 2>&1; then git push -u origin main
 elif gh repo view kira-ai >/dev/null 2>&1; then echo "Repo kira-ai sudah ada di akun Anda. Kirim screenshot ini."; exit 1
 else gh repo create kira-ai --private --source=. --push; fi

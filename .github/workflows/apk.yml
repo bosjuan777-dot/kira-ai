@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -31,9 +33,22 @@ jobs:
               convert public/icons/icon-512.png -resize ${d#*:}x${d#*:} $res/mipmap-${d%:*}/$n.png
             done
           done
+      - name: Kunci tanda tangan tetap
+        env:
+          KUNCI: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          test -n "$KUNCI" || { echo "Secret DEBUG_KEYSTORE belum ada. Jalankan upload.sh"; exit 1; }
+          mkdir -p ~/.android && echo "$KUNCI" | base64 -d > ~/.android/debug.keystore
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" android/app/build.gradle
       - run: chmod +x gradlew && ./gradlew assembleDebug
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
           name: KiraAI-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Terbitkan APK di Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk KiraAI.apk
+          gh release create "v${{ github.run_number }}" KiraAI.apk --title "Kira AI build ${{ github.run_number }}" --notes "APK terbaru" --latest

@@ -1239,7 +1239,7 @@ const svg=(n,c='')=>{const s=document.createElementNS('http://www.w3.org/2000/sv
 const glyph={'×':['x','Hapus'],'✕':['x','Gagal'],'✓':['check','Berhasil'],'☆':['star','Sematkan'],'★':['star','Lepas sematan'],'☰':['menu','Menu'],'◐':['sun','Ganti tema'],'☀':['sun','Ganti tema'],'☾':['sun','Ganti tema'],'+':['plus','Tambah'],'↓':['dl','Turun'],'↑':['up','Kirim'],'←':['dot','Kembali']};
 const rules=[[/^(kecil|sedang|besar)$/i,'text'],[/^singkat$/i,'list'],[/^santai$/i,'chat'],[/^detail$/i,'text'],[/^kantor/i,'office'],[/chat/i,'chat'],[/hapus|berhentikan/i,'trash'],[/simpan|cadangkan/i,'save'],[/daftar model|galeri/i,'image'],[/^tes$/i,'test'],[/matikan|aktifkan/i,'power'],[/pulihkan/i,'up'],[/unduh/i,'dl'],[/key/i,'key'],[/ulangi|coba lagi|urungkan|revisi/i,'retry'],[/pengaturan/i,'gear'],[/tulis/i,'pen'],[/ide/i,'idea'],[/ringkas/i,'text'],[/salin|tersalin|pilih teks/i,'copy'],[/edit|ubah|ekspor/i,'edit'],[/terima|ya$/i,'check'],[/batal|tutup/i,'x'],[/rekrut|tambah|buat/i,'plus'],[/proyek/i,'folder'],[/lihat|pratinjau/i,'test']];
 function deco(b){
-  if(b.querySelector('svg,canvas,img')||b.matches('[data-accent]'))return;
+  if(b.querySelector('svg,canvas,img')||b.matches('[data-accent],.more'))return;
   const t=b.textContent.trim();if(!t)return;
   if(glyph[t]){const [n,l]=glyph[t];if(!b.getAttribute('aria-label'))b.setAttribute('aria-label',l);const s=svg(n,'solo');if(t==='★')s.style.setProperty('fill','currentColor','important');b.textContent='';b.append(s);return;}
   let clean=t.replace(/^[+＋]\s*/,'').replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu,'');const drop=/\s*▾$/.test(clean);clean=clean.replace(/\s*▾$/,'');
@@ -1346,7 +1346,7 @@ const bar=document.createElement('div');bar.id='modes';
 for(const [id,label,d] of [['image','Gambar','M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4'],['web','Cari web','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18']]){
   const b=document.createElement('button');b.type='button';b.dataset.mode=id;b.innerHTML=svg(d)+label;b.setAttribute('aria-pressed','false');
   b.onclick=()=>{mode=mode===id?'':id;bar.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mode===mode)));};bar.append(b);}
-document.querySelector('.composer').before(bar);
+
 // Gambar disimpan di IndexedDB supaya riwayat chat tidak penuh.
 const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('kiraGambar',1);r.onupgradeneeded=()=>r.result.createObjectStore('g');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
 const mem=new Map();
@@ -1386,11 +1386,14 @@ async function web(id,messages,signal){
   return text+(src.length?'\n\nSumber:\n'+src.map(([u,t])=>'[[src:'+u.replace(/[|\]\s]/g,encodeURIComponent)+'|'+String(t||'').replace(/[\]\n]/g,' ')+']]').join(''):'\n\n(Provider tidak mengirim daftar sumber.)');
 }
 const WANT=/^\s*(\/gambar\b|(tolong\s+)?(buat(kan)?|bikin(kan)?|lukis(kan)?)\s+(sebuah\s+|satu\s+)?(gambar|foto|ilustrasi|lukisan)\b|(tolong\s+)?gambarkan\b)/i;
+// Berita dan info terkini dicari otomatis; permintaan membuat sesuatu atau pesan panjang tidak.
+const NEWS=/\b(berita|terkini|cuaca|kurs)\b|\b(info|kabar|harga|skor|jadwal|hasil)\b.*\b(terbaru|hari ini|sekarang)\b|^\s*(tolong\s+)?cari(kan)?\b.*\b(web|internet|google|berita)\b/i;
+const auto=t=>t.length<200&&!t.includes('FILE ')&&!/^\s*(tolong\s+)?(buat|bikin)/i.test(t)&&NEWS.test(t)&&K.active().some(p=>['gemini','claude','openai','openrouter','groq'].includes(K.kind(p)));
 const next=window.fetch;
 window.fetch=async(u,o={})=>{
   if(u!=='/api/chat')return next(u,o);
   const body=JSON.parse(o.body),last=String(body.messages.at(-1)?.content||'');
-  const job=/^\s*\/web\b/i.test(last)||mode==='web'?'web':mode==='image'||WANT.test(last)?'image':'';
+  const forced=/^\s*\/web\b/i.test(last),job=forced?'web':WANT.test(last)?'image':auto(last)?'web':'';
   if(!job)return next(u,o);
   const enc=new TextEncoder(),line=x=>enc.encode(JSON.stringify(x)+'\n');
   return new Response(new ReadableStream({async start(c){
@@ -1402,6 +1405,7 @@ window.fetch=async(u,o={})=>{
     c.close();}}));
 };})();
 </script>
+<style>#pembaruan{display:grid;gap:8px;padding-bottom:24px}#pembaruan h4,#pembaruan p{margin:0}#pembaruan :is(button,a){display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;width:100%;box-sizing:border-box;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;text-decoration:none}#pembaruan [hidden]{display:none}</style>
 <style id="news-css">
 #news{width:min(360px,88vw);max-height:80vh;border:1px solid var(--line);border-radius:26px;padding:22px;background:var(--card);color:var(--ink);box-shadow:var(--shade)}
 #news::backdrop{background:#0009}#news h3{margin:0 0 4px}#news small{color:var(--mute)}#news ul{padding-left:20px;line-height:1.6;margin:14px 0}
@@ -1410,8 +1414,12 @@ window.fetch=async(u,o={})=>{
 <script id="news-js">
 (()=>{
 // Tiap rilis: ganti VERSI dan DAFTAR ini, lalu upload.
-const VERSI='16.2',TANGGAL='24 Desember 2026',DAFTAR=[
-'Bisa buat gambar (Gemini, OpenAI, OpenRouter)',
+const VERSI='16.6',TANGGAL='24 Desember 2026',DAFTAR=[
+'Gambar dan berita cukup diketik, tanpa tombol',
+'Pengaturan lebih mudah untuk pemula',
+'Pengaturan baru berbentuk menu daftar',
+'Cek pembaruan dan unduh APK dari Pengaturan',
+'Bisa buat gambar: ketik "buatkan gambar …"',
 'Cari di web lengkap dengan sumbernya',
 'Mendukung Claude, Gemini, DeepSeek, Mistral, xAI',
 'Logo dan warna baru Kira AI, dengan animasi pembuka',
@@ -1421,14 +1429,78 @@ const VERSI='16.2',TANGGAL='24 Desember 2026',DAFTAR=[
 'Tampilan lebih ringan dan responsif',
 'Update tampilan langsung di aplikasi'];
 const KEY='kiraVersiDilihat';let seen;try{seen=localStorage.getItem(KEY);}catch{}
-if(seen===VERSI)return;
+const tampil=()=>{if(document.getElementById('news'))return;
 const d=document.createElement('dialog');d.id='news';
 const el=(t,x)=>{const n=document.createElement(t);n.textContent=x;return n;};
 const ul=document.createElement('ul');ul.append(...DAFTAR.map(x=>el('li',x)));
 const ok=el('button','Oke, mengerti');ok.type='button';ok.onclick=()=>d.close();
 d.append(el('h3','Apa yang baru'),el('small','Versi '+VERSI+' · '+TANGGAL),ul,ok);
 d.addEventListener('close',()=>{try{localStorage.setItem(KEY,VERSI);}catch{}d.remove();});
-document.body.append(d);setTimeout(()=>d.showModal(),2100);
+document.body.append(d);d.showModal();};
+if(seen!==VERSI)setTimeout(tampil,2100);
+const box=document.createElement('section');box.id='pembaruan';
+const t=(tag,x)=>{const n=document.createElement(tag);n.textContent=x;return n;};
+const info=t('p','Versi terpasang: '+VERSI);info.setAttribute('role','status');
+const tombol=(x,run)=>{const b=t('button',x);b.type='button';b.onclick=run;return b;};
+const cek=tombol('Cek pembaruan',async()=>{info.textContent='Memeriksa…';
+  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const {versi}=await r.json();
+    if(versi!==VERSI){info.textContent='Ada versi baru: '+versi;pakai.hidden=false;}else info.textContent='Sudah versi terbaru ('+VERSI+').';}
+  catch{info.textContent='Tidak bisa memeriksa. Pastikan internet aktif.';}});
+const pakai=tombol('Perbarui sekarang',()=>location.reload());pakai.hidden=true;
+const apk=t('a','Unduh APK terbaru');apk.href='https://github.com/bosjuan777-dot/kira-ai/releases/latest/download/KiraAI.apk';apk.target='_blank';apk.rel='noopener noreferrer';
+box.append(t('h4','Pembaruan'),info,cek,pakai,tombol('Lihat yang baru',tampil),apk);
+document.getElementById('settings').append(box);
 })();
+</script>
+<style id="set-list-css">
+#settings details.grp{width:100%;max-width:640px;margin:0 auto 10px;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;flex:none}
+#settings details.grp>summary{display:flex;align-items:center;gap:14px;min-height:68px;padding:10px 16px;cursor:pointer;list-style:none;color:var(--ink)}
+#settings summary::-webkit-details-marker{display:none}
+.grp summary .ik{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:var(--logo);color:#fff}
+.grp summary svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.grp summary b{display:block;font-size:15px}.grp summary small{display:block;color:var(--mute);font-size:12px}
+.grp summary .go{margin-left:auto;color:var(--mute);transition:rotate .2s}.grp[open] summary .go{rotate:90deg}
+.grp[open]>summary{border-bottom:1px solid var(--line)}
+#settings details.grp>.card{border:0;border-radius:0;background:transparent;box-shadow:none;margin:0;max-width:none}
+#settings details.grp>#pembaruan{padding:16px;margin:0;max-width:none}#pembaruan>h4{display:none}
+</style>
+<script id="set-list">
+(()=>{const root=document.getElementById('settings');
+const INFO={'Koneksi AI':['API key dan model','M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'],'Profil':['Panggilan Anda','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6'],'Tampilan':['Warna dan ukuran huruf','M12 3a9 9 0 1 0 0 18V3z M12 3a9 9 0 0 1 0 18'],'Gaya jawaban':['Cara Kira menjawab','M4 5h16v11H9l-5 4z'],'Ingatan':['Yang diingat Kira','M6 3h12v18l-6-4-6 4z'],'Cadangan data':['Cadangkan dan pulihkan','M5 3h11l3 3v15H5zM8 3v5h7M8 21v-7h8v7'],'Pembaruan':['Versi dan unduh APK','M12 4v12M7 11l5 5 5-5M5 20h14']};
+const svg=(d,c)=>'<svg class="'+c+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+function group(title,content,before){const [sub,d]=INFO[title]||['',''],g=document.createElement('details');g.className='grp';
+  const s=document.createElement('summary');s.innerHTML='<span class="ik">'+svg(d,'')+'</span><span><b></b><small></small></span>'+svg('M9 6l6 6-6 6','go');s.querySelector('b').textContent=title;s.querySelector('small').textContent=sub;
+  root.insertBefore(g,before);g.append(s,content);
+  g.addEventListener('toggle',()=>{if(g.open){root.querySelectorAll('details.grp[open]').forEach(x=>{if(x!==g)x.open=false;});g.scrollIntoView({block:'nearest',behavior:'smooth'});}});}
+for(const h of [...root.querySelectorAll(':scope>h4')]){const card=h.nextElementSibling;if(!card)continue;group(h.textContent.trim(),card,h);h.remove();}
+const up=document.getElementById('pembaruan'),save=document.getElementById('saveSettings');if(up)group('Pembaruan',up,save);
+document.getElementById('settingsBtn')?.addEventListener('click',()=>root.querySelectorAll('details.grp').forEach(x=>x.open=false));})();
+</script>
+<style id="set-fix2">#pembaruan [hidden]{display:none!important}
+#pembaruan :is(button,a)>svg{margin:0 8px 0 0!important;position:static!important}#pembaruan :is(button,a)::before,#pembaruan :is(button,a)::after{content:none!important}
+#settings>.shead{width:auto!important;max-width:none!important;align-self:stretch;box-shadow:0 0 0 100vmax var(--bg);clip-path:inset(0 -100vmax)}</style><style id="easy-css">
+.guide{grid-column:1/-1;margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:10px;font-size:14px}
+.guide li{counter-increment:s;display:flex;gap:10px;align-items:center}.guide li::before{content:counter(s);flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--logo);color:#fff;font-weight:700}
+.getkey{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.getkey a{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;border-radius:14px;border:1px solid var(--brand);color:var(--ink);font-weight:700;font-size:14px;text-decoration:none}
+#settings .more{width:100%;max-width:640px;margin:0 auto 10px;min-height:48px;border:0;background:transparent;color:var(--mute);font-weight:700;flex:none}
+#settings details.grp[hidden]{display:none}
+</style>
+<script id="easy">
+(()=>{const root=document.getElementById('settings');const groups=[...root.querySelectorAll('details.grp')];if(!groups.length)return;
+const NAMA={'Koneksi AI':['Sambungkan AI','Wajib, supaya Kira bisa menjawab'],'Profil':['Nama Anda','Kira akan memanggil Anda apa'],'Tampilan':['Warna & huruf','Ubah warna dan besar tulisan'],'Gaya jawaban':['Cara menjawab','Singkat, santai, atau detail'],'Ingatan':['Yang Kira ingat','Catatan tentang Anda'],'Cadangan data':['Simpan cadangan','Supaya chat tidak hilang'],'Pembaruan':['Update aplikasi','Cek versi terbaru']};
+const extra=[];let ai;
+for(const g of groups){const b=g.querySelector('summary b'),key=b.textContent,n=NAMA[key];if(n){b.textContent=n[0];g.querySelector('summary small').textContent=n[1];}
+  if(key==='Koneksi AI')ai=g;if(['Gaya jawaban','Ingatan','Cadangan data'].includes(key)){g.hidden=true;extra.push(g);}}
+const more=document.createElement('button');more.type='button';more.className='more';more.textContent='Pilihan lainnya';more.setAttribute('aria-expanded','false');
+const show=on=>{extra.forEach(g=>{g.hidden=!on;if(!on)g.open=false;});more.textContent=on?'Sembunyikan pilihan lainnya':'Pilihan lainnya';more.setAttribute('aria-expanded',String(on));};
+more.onclick=()=>show(more.getAttribute('aria-expanded')!=='true');root.insertBefore(more,document.getElementById('saveSettings'));
+const card=ai?.querySelector('.card'),field=card?.querySelector('textarea')?.parentNode;
+if(field){const ol=document.createElement('ol');ol.className='guide';for(const t of ['Ambil kunci gratis lewat tombol di bawah','Salin kuncinya','Tempel di kotak, lalu ketuk Sambungkan']){const li=document.createElement('li');li.textContent=t;ol.append(li);}
+  const links=document.createElement('div');links.className='getkey';for(const [t,u] of [['Kunci Google Gemini','https://aistudio.google.com/apikey'],['Kunci Groq','https://console.groq.com/keys']]){const a=document.createElement('a');a.textContent=t;a.href=u;a.target='_blank';a.rel='noopener noreferrer';links.append(a);}
+  field.before(ol,links);field.firstChild.textContent='Kunci AI (API key)';field.querySelector('textarea').placeholder='Tempel kunci di sini';
+  const save=[...card.querySelectorAll('button')].find(b=>/Simpan koneksi/.test(b.textContent));if(save)save.textContent='Sambungkan';
+  const adv=card.querySelector('.adv>summary');if(adv)adv.textContent='Untuk ahli (boleh dilewati)';}
+document.getElementById('settingsBtn')?.addEventListener('click',()=>{show(false);try{if(ai&&!JSON.parse(localStorage.getItem('kiraProviders')||'[]').length){ai.open=true;setTimeout(()=>root.scrollTop=0,500);}}catch{}});})();
 </script>
 </body></html>
