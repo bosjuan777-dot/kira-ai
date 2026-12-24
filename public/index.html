@@ -209,7 +209,37 @@ const fail=(error,status=400)=>json({error},status);
 const split=v=>String(v||'').split(/[\s,]+/).filter(Boolean);
 const clean=u=>{const x=new URL(String(u).trim());if(x.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(x.hostname))throw Error('Base URL harus diawali https://');return x.href.replace(/\/+$/,'');};
 const active=()=>load().filter(p=>p.enabled!==false&&p.keys.length);
-async function ask(p,path,body,signal){let r;for(const key of p.keys){r=await real(p.baseUrl+path,{method:body?'POST':'GET',signal,headers:{Authorization:'Bearer '+key,...(body&&{'Content-Type':'application/json'})},body:body&&JSON.stringify(body)});if(![401,402,403,429].includes(r.status))break;}return r;}
+// Penerjemah: Claude dan Gemini punya format sendiri, hasilnya disamakan dengan format OpenAI.
+const kind=p=>/generativelanguage\.googleapis/.test(p.baseUrl)?'gemini':/api\.anthropic\.com/.test(p.baseUrl)?'claude':/api\.openai\.com/.test(p.baseUrl)?'openai':/openrouter\.ai/.test(p.baseUrl)?'openrouter':/api\.groq\.com/.test(p.baseUrl)?'groq':'lain';
+const gBase=p=>p.baseUrl.replace(/\/openai$/,''),gModel=m=>String(m).replace(/^models\//,'');
+const head=(p,key,body)=>({...(body&&{'Content-Type':'application/json'}),...(kind(p)==='gemini'?{'x-goog-api-key':key}:kind(p)==='claude'?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:{Authorization:'Bearer '+key})});
+const parts=c=>(Array.isArray(c)?c:[{type:'text',text:String(c)}]);
+const sys=m=>m.filter(x=>x.role==='system').map(x=>parts(x.content).map(y=>y.text||'').join('')).join('\n\n');
+const dataUrl=u=>/^data:([^;]+);base64,(.*)$/s.exec(u||'');
+const turns=(m,map)=>m.filter(x=>x.role!=='system').map(x=>({role:x.role,list:parts(x.content).map(map).filter(Boolean)}));
+function toGemini(b){const s=sys(b.messages);return {...(s&&{systemInstruction:{parts:[{text:s}]}}),contents:turns(b.messages,y=>{if(y.type==='text')return {text:y.text};const d=dataUrl(y.image_url?.url);return d&&{inlineData:{mimeType:d[1],data:d[2]}};}).map(t=>({role:t.role==='assistant'?'model':'user',parts:t.list})),generationConfig:{maxOutputTokens:Math.max(b.max_tokens||4096,2048)}};}
+function toClaude(b){const s=sys(b.messages);return {model:b.model,max_tokens:b.max_tokens||4096,stream:!!b.stream,...(s&&{system:s}),messages:turns(b.messages,y=>{if(y.type==='text')return {type:'text',text:y.text||'.'};const d=dataUrl(y.image_url?.url);return d&&{type:'image',source:{type:'base64',media_type:d[1],data:d[2]}};}).map(t=>({role:t.role,content:t.list}))};}
+const gText=j=>(j.candidates?.[0]?.content?.parts||[]).filter(x=>x.text&&!x.thought).map(x=>x.text).join('');
+function sse(r,pick){let buf='';const dec=new TextDecoder(),enc=new TextEncoder();
+  return new Response(r.body.pipeThrough(new TransformStream({transform(chunk,c){buf+=dec.decode(chunk,{stream:true});const lines=buf.split('\n');buf=lines.pop();for(const l of lines){if(!l.startsWith('data:'))continue;let j;try{j=JSON.parse(l.slice(5));}catch{continue;}if(j.type==='error'||j.error){c.error(Error(j.error?.message||'Provider gagal'));return;}const t=pick(j);if(t)c.enqueue(enc.encode('data: '+JSON.stringify({choices:[{delta:{content:t}}]})+'\n\n'));}},flush(c){c.enqueue(enc.encode('data: [DONE]\n\n'));}})),{headers:{'Content-Type':'text/event-stream'}});}
+async function call(p,key,path,body,signal){
+  const k=kind(p),go=(url,b)=>real(url,{method:b?'POST':'GET',signal,headers:head(p,key,b),body:b&&JSON.stringify(b)});
+  if(k==='gemini'){
+    if(path==='/models'){const r=await go(gBase(p)+'/models?pageSize=200');return r.ok?json({data:((await r.json()).models||[]).filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>({id:gModel(m.name)}))}):r;}
+    const r=await go(gBase(p)+'/models/'+gModel(body.model)+(body.stream?':streamGenerateContent?alt=sse':':generateContent'),toGemini(body));
+    if(!r.ok)return r;return body.stream?sse(r,gText):json({choices:[{message:{content:gText(await r.json())}}]});
+  }
+  if(k==='claude'){
+    if(path==='/models')return go(p.baseUrl+'/models?limit=100');
+    const r=await go(p.baseUrl+'/messages',toClaude(body));
+    if(!r.ok)return r;return body.stream?sse(r,j=>j.delta?.type==='text_delta'?j.delta.text:''):json({choices:[{message:{content:((await r.json()).content||[]).map(x=>x.text||'').join('')}}]});
+  }
+  let r=await go(p.baseUrl+path,body);
+  if(r.status===400&&body?.max_tokens){const {max_tokens,reasoning_effort,...rest}=body;r=await go(p.baseUrl+path,{...rest,max_completion_tokens:max_tokens});}
+  return r;
+}
+async function ask(p,path,body,signal){let r;for(const key of p.keys){r=await call(p,key,path,body,signal);if(![401,402,403,429].includes(r.status))break;}return r;}
+window.kira={active:()=>active(),kind,head,gBase,gModel,ask,real};
 const bad=(p,s)=>s===429?'Kuota provider sedang habis. Coba lagi nanti.':s===413?'Permintaan terlalu besar untuk kuota provider ini.':'Provider '+p.name+' gagal (HTTP '+s+'). Periksa key dan nama model.';
 const opts=(p,messages,max,stream)=>({model:p.model,messages,stream,max_tokens:max,...(/gpt-oss/i.test(p.model)&&{reasoning_effort:'low'})});
 async function chat({provider,messages,max_tokens},signal){
@@ -1018,7 +1048,7 @@ $('send').addEventListener('click',()=>rec?.abort());
 <script>
 // Koneksi AI: banyak provider, tiap provider bisa punya banyak API key. Key disimpan di perangkat pengguna.
 (()=>{
-const PRESETS={Groq:['https://api.groq.com/openai/v1','openai/gpt-oss-120b'],OpenAI:['https://api.openai.com/v1',''],Gemini:['https://generativelanguage.googleapis.com/v1beta/openai',''],OpenRouter:['https://openrouter.ai/api/v1',''],Lainnya:['','']};
+const PRESETS={Groq:['https://api.groq.com/openai/v1','openai/gpt-oss-120b'],OpenAI:['https://api.openai.com/v1',''],Gemini:['https://generativelanguage.googleapis.com/v1beta/openai',''],OpenRouter:['https://openrouter.ai/api/v1',''],Claude:['https://api.anthropic.com/v1',''],DeepSeek:['https://api.deepseek.com/v1',''],Mistral:['https://api.mistral.ai/v1',''],xAI:['https://api.x.ai/v1',''],Lainnya:['','']};
 const settings=$('settings'),head=make('h4','Koneksi AI'),card=make('div');card.className='card';settings.insertBefore(head,settings.querySelector('h4'));head.after(card);
 const field=(tag,label,attrs={})=>{const l=make('label',label),i=make(tag);Object.assign(i,attrs);l.append(i);card.append(l);return i;};
 const button=(text,run,parent=card)=>{const b=make('button',text);b.type='button';b.onclick=run;parent.append(b);return b;};
@@ -1033,11 +1063,11 @@ const act=fn=>async()=>{status.textContent='Memproses…';try{status.textContent
 const preset=()=>{const [u,m]=PRESETS[kind.value];url.value=u;model.value=m;name.value=kind.value==='Lainnya'?'':kind.value;data.textContent='';};kind.onchange=preset;preset();
 button('Ambil daftar model',act(async()=>{const d=await api('/api/providers/list-models','POST',{baseUrl:url.value.trim(),apiKeys:keys.value});data.textContent='';d.models.forEach(m=>data.append(new Option(m,m)));return d.models.length+' model ditemukan. Ketuk kolom Model untuk memilih.';}));
 button('+ Simpan koneksi',act(async()=>{const key=keys.value.trim();if(!key)throw Error('Tempel API key dulu.');
-if(!adv.open){const found=/^gsk_/.test(key)?'Groq':/^sk-or-/.test(key)?'OpenRouter':/^(AIza|AQ\.)/.test(key)?'Gemini':/^sk-ant-/.test(key)?null:/^sk-/.test(key)?'OpenAI':null;
+if(!adv.open){const found=/^gsk_/.test(key)?'Groq':/^sk-or-/.test(key)?'OpenRouter':/^(AIza|AQ\.)/.test(key)?'Gemini':/^sk-ant-/.test(key)?'Claude':/^xai-/.test(key)?'xAI':/^sk-/.test(key)?'OpenAI':null;
 if(!found){adv.open=true;throw Error('Jenis key tidak dikenali. Pilih Provider atau isi Base URL di Pengaturan lanjutan.');}kind.value=found;preset();}
 if(!model.value.trim()){const {models}=await api('/api/providers/list-models','POST',{baseUrl:url.value.trim(),apiKeys:key});
 const chat=models.filter(m=>!/embed|whisper|tts|audio|image|guard|moderation|realtime|transcri|search|dall|vision|live|instruct/i.test(m));
-const want={OpenRouter:[/^openrouter\/auto$/],Gemini:[/gemini-[\d.]+-flash$/],OpenAI:[/^gpt-[\d.]+-mini$/,/^gpt-[\d.o]+$/]}[kind.value]||[];
+const want={OpenRouter:[/^openrouter\/auto$/],Claude:[/sonnet/],DeepSeek:[/chat|flash/],Mistral:[/mistral-(large|medium)/],xAI:[/^grok/],Gemini:[/gemini-[\d.]+-flash$/],OpenAI:[/^gpt-[\d.]+-mini$/,/^gpt-[\d.o]+$/]}[kind.value]||[];
 let pick;for(const r of want){pick=chat.filter(m=>r.test(m.replace(/^models\//,''))).sort((x,y)=>y.localeCompare(x,undefined,{numeric:true}))[0];if(pick)break;}
 model.value=pick||chat[0]||'';if(!model.value){adv.open=true;throw Error('Model tidak ditemukan. Isi Model secara manual.');}}
 await api('/api/providers','POST',{name:name.value,baseUrl:url.value.trim(),model:model.value,apiKeys:keys.value});const used=model.value;keys.value='';model.value='';await show();return 'Tersimpan. Model: '+used;}));
@@ -1301,7 +1331,78 @@ pre{max-width:100%;overflow-x:auto}.msg{overflow-wrap:anywhere;min-width:0}
 const dark=document.documentElement.dataset.theme==='dark',logo=document.querySelector('.brand-hero .'+(dark?'on-dark':'on-light'));
 if(logo){const i=new Image();i.src=logo.src;i.alt='';d.append(i,document.createElement('i'));document.body.append(d);d.onclick=()=>d.remove();setTimeout(()=>d.remove(),2000);}
 document.documentElement.classList.add('ready');})();
-</script><style id="news-css">
+</script><style id="tools-css">
+#modes{display:flex;gap:8px;padding:0 14px 8px;width:100%;max-width:760px;margin:0 auto;box-sizing:border-box}
+#modes button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:13px;font-weight:600}
+#modes button[aria-pressed=true]{background:var(--logo);color:#fff;border-color:transparent}
+#modes svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gen img{display:block;max-width:100%;border-radius:18px;margin:8px 0}.gen button,.srcs a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:13px;text-decoration:none}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.srcs a{max-width:100%;overflow:hidden;white-space:nowrap}
+</style>
+<script id="tools">
+(()=>{const K=window.kira;let mode='';
+const svg=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+const bar=document.createElement('div');bar.id='modes';
+for(const [id,label,d] of [['image','Gambar','M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4'],['web','Cari web','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18']]){
+  const b=document.createElement('button');b.type='button';b.dataset.mode=id;b.innerHTML=svg(d)+label;b.setAttribute('aria-pressed','false');
+  b.onclick=()=>{mode=mode===id?'':id;bar.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mode===mode)));};bar.append(b);}
+document.querySelector('.composer').before(bar);
+// Gambar disimpan di IndexedDB supaya riwayat chat tidak penuh.
+const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('kiraGambar',1);r.onupgradeneeded=()=>r.result.createObjectStore('g');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
+const mem=new Map();
+async function put(url){const id='g'+Date.now().toString(36);mem.set(id,url);try{const d=await db();await new Promise((ok,no)=>{const t=d.transaction('g','readwrite');t.objectStore('g').put(url,id);t.oncomplete=ok;t.onerror=no;});}catch{}return id;}
+async function get(id){if(mem.has(id))return mem.get(id);try{const d=await db();return await new Promise(ok=>{const r=d.transaction('g').objectStore('g').get(id);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok();});}catch{}}
+async function save(url){const C=window.Capacitor,name='kira-gambar.'+(url.slice(11,url.indexOf(';'))||'png');
+  if(C?.isNativePlatform?.()){try{const {uri}=await C.Plugins.Filesystem.writeFile({path:name,data:url.split(',')[1],directory:'CACHE'});await C.Plugins.Share.share({title:name,url:uri});}catch(e){if(!/cancel/i.test(e?.message||''))alert('Gambar gagal disimpan.');}return;}
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();}
+const draw=fill;
+fill=(el,text)=>{const imgs=[],src=[];
+  const clean=String(text).replace(/\[\[gambar:(\w+)\]\]/g,(_,id)=>{imgs.push(id);return '';}).replace(/\[\[src:(https?:[^|\]\s]+)\|([^\]]*)\]\]/g,(_,u,t)=>{src.push([u,t]);return '';});
+  draw(el,clean.trim());
+  for(const id of imgs){const box=document.createElement('div');box.className='gen';el.append(box);get(id).then(url=>{if(!url){box.textContent='Gambar tidak tersimpan di perangkat ini.';return;}const i=new Image();i.src=url;i.alt='Gambar buatan AI';const b=document.createElement('button');b.type='button';b.textContent='Simpan gambar';b.onclick=()=>save(url);box.append(i,b);});}
+  if(src.length){const box=document.createElement('div');box.className='srcs';for(const [u,t] of src){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(t||new URL(u).hostname).slice(0,40);box.append(a);}el.append(box);}
+};
+const pick=(id,ok)=>{const list=K.active();return [list.find(p=>p.id===id),...list].find(p=>p&&ok.includes(K.kind(p)));};
+async function post(p,url,body,signal){let r;for(const key of p.keys){r=await K.real(url,{method:'POST',signal,headers:K.head(p,key,body),body:JSON.stringify(body)});if(![401,403,429].includes(r.status))break;}
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(r.status===429?'Kuota habis atau fitur ini perlu paket berbayar.':p.name+' menolak (HTTP '+r.status+'). '+String(j.error?.message||'').slice(0,160));}return r.json();}
+async function image(id,prompt,signal){
+  const p=pick(id,['gemini','openai','openrouter']);if(!p)throw Error('Buat gambar perlu key Gemini, OpenAI, atau OpenRouter. Tambahkan di Pengaturan.');
+  let url;
+  if(K.kind(p)==='gemini'){const j=await post(p,K.gBase(p)+'/models/gemini-3.1-flash-image:generateContent',{contents:[{role:'user',parts:[{text:prompt}]}]},signal);const d=j.candidates?.[0]?.content?.parts?.find(x=>x.inlineData)?.inlineData;url=d&&'data:'+d.mimeType+';base64,'+d.data;}
+  else if(K.kind(p)==='openai'){const j=await post(p,p.baseUrl+'/images/generations',{model:'gpt-image-2.5-flare',prompt},signal);url=j.data?.[0]?.b64_json&&'data:image/png;base64,'+j.data[0].b64_json;}
+  else{const j=await post(p,p.baseUrl+'/chat/completions',{model:'google/gemini-3.1-flash-image',modalities:['image','text'],messages:[{role:'user',content:prompt}]},signal);url=j.choices?.[0]?.message?.images?.[0]?.image_url?.url;}
+  if(!url?.startsWith('data:image/'))throw Error('AI tidak mengirim gambar. Coba deskripsi lain.');
+  return '[[gambar:'+await put(url)+']]';
+}
+async function web(id,messages,signal){
+  const p=pick(id,['gemini','claude','openai','openrouter','groq']);if(!p)throw Error('Cari web perlu key Gemini, Claude, OpenAI, OpenRouter, atau Groq.');
+  const msgs=messages.slice(-8).map(m=>({role:m.role,content:String(m.content).replace(/\[\[[^\]]*\]\]/g,'')})),k=K.kind(p);let text='',src=[];
+  if(k==='gemini'){const j=await post(p,K.gBase(p)+'/models/'+K.gModel(p.model)+':generateContent',{contents:msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),tools:[{google_search:{}}]},signal);const c=j.candidates?.[0];text=(c?.content?.parts||[]).map(x=>x.text||'').join('');src=(c?.groundingMetadata?.groundingChunks||[]).map(x=>[x.web?.uri,x.web?.title]);}
+  else if(k==='claude'){const j=await post(p,p.baseUrl+'/messages',{model:p.model,max_tokens:4096,messages:msgs,tools:[{type:'web_search_20250305',name:'web_search',max_uses:3}]},signal);for(const b of j.content||[])if(b.type==='text'){text+=b.text;for(const c of b.citations||[])src.push([c.url,c.title]);}}
+  else if(k==='openai'){const j=await post(p,p.baseUrl+'/responses',{model:p.model,input:msgs,tools:[{type:'web_search'}]},signal);for(const o of j.output||[])for(const c of o.content||[]){text+=c.text||'';for(const a of c.annotations||[])src.push([a.url,a.title]);}}
+  else{const j=await post(p,p.baseUrl+'/chat/completions',k==='groq'?{model:'groq/compound-mini',messages:msgs}:{model:p.model,messages:msgs,plugins:[{id:'web'}]},signal);const m=j.choices?.[0]?.message;text=m?.content||'';src=k==='groq'?(m?.executed_tools||[]).flatMap(t=>(t.search_results?.results||[]).map(r=>[r.url,r.title])):(m?.annotations||[]).map(a=>[a.url_citation?.url,a.url_citation?.title]);}
+  if(!text)throw Error('Pencarian tidak menghasilkan jawaban.');
+  const seen=new Set();src=src.filter(([u])=>/^https?:/.test(u||'')&&!seen.has(u)&&seen.add(u)).slice(0,6);
+  return text+(src.length?'\n\nSumber:\n'+src.map(([u,t])=>'[[src:'+u.replace(/[|\]\s]/g,encodeURIComponent)+'|'+String(t||'').replace(/[\]\n]/g,' ')+']]').join(''):'\n\n(Provider tidak mengirim daftar sumber.)');
+}
+const WANT=/^\s*(\/gambar\b|(tolong\s+)?(buat(kan)?|bikin(kan)?|lukis(kan)?)\s+(sebuah\s+|satu\s+)?(gambar|foto|ilustrasi|lukisan)\b|(tolong\s+)?gambarkan\b)/i;
+const next=window.fetch;
+window.fetch=async(u,o={})=>{
+  if(u!=='/api/chat')return next(u,o);
+  const body=JSON.parse(o.body),last=String(body.messages.at(-1)?.content||'');
+  const job=/^\s*\/web\b/i.test(last)||mode==='web'?'web':mode==='image'||WANT.test(last)?'image':'';
+  if(!job)return next(u,o);
+  const enc=new TextEncoder(),line=x=>enc.encode(JSON.stringify(x)+'\n');
+  return new Response(new ReadableStream({async start(c){
+    try{const q=last.replace(/^\s*\/(gambar|web)\s*/i,'');
+      const msgs=[...body.messages.slice(0,-1),{role:'user',content:q}];
+      const text=job==='image'?await image(body.model,q,o.signal):await web(body.model,msgs,o.signal);
+      c.enqueue(line({type:'delta',text}));c.enqueue(line({type:'done'}));
+    }catch(e){if(e.name==='AbortError')return c.error(e);c.enqueue(line({type:'error',error:e.message==='Failed to fetch'?'Tidak bisa menghubungi provider.':e.message}));}
+    c.close();}}));
+};})();
+</script>
+<style id="news-css">
 #news{width:min(360px,88vw);max-height:80vh;border:1px solid var(--line);border-radius:26px;padding:22px;background:var(--card);color:var(--ink);box-shadow:var(--shade)}
 #news::backdrop{background:#0009}#news h3{margin:0 0 4px}#news small{color:var(--mute)}#news ul{padding-left:20px;line-height:1.6;margin:14px 0}
 #news button{width:100%;min-height:48px;border:0;border-radius:99px;background:var(--logo);color:#fff;font-weight:700}
@@ -1309,7 +1410,10 @@ document.documentElement.classList.add('ready');})();
 <script id="news-js">
 (()=>{
 // Tiap rilis: ganti VERSI dan DAFTAR ini, lalu upload.
-const VERSI='16.1',TANGGAL='24 Desember 2026',DAFTAR=[
+const VERSI='16.2',TANGGAL='24 Desember 2026',DAFTAR=[
+'Bisa buat gambar (Gemini, OpenAI, OpenRouter)',
+'Cari di web lengkap dengan sumbernya',
+'Mendukung Claude, Gemini, DeepSeek, Mistral, xAI',
 'Logo dan warna baru Kira AI, dengan animasi pembuka',
 'Pakai API key sendiri, tanpa server',
 'Jawaban berisi kode bisa diunduh sebagai ZIP',
