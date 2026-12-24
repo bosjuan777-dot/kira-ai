@@ -1033,7 +1033,7 @@ const act=fn=>async()=>{status.textContent='Memproses…';try{status.textContent
 const preset=()=>{const [u,m]=PRESETS[kind.value];url.value=u;model.value=m;name.value=kind.value==='Lainnya'?'':kind.value;data.textContent='';};kind.onchange=preset;preset();
 button('Ambil daftar model',act(async()=>{const d=await api('/api/providers/list-models','POST',{baseUrl:url.value.trim(),apiKeys:keys.value});data.textContent='';d.models.forEach(m=>data.append(new Option(m,m)));return d.models.length+' model ditemukan. Ketuk kolom Model untuk memilih.';}));
 button('+ Simpan koneksi',act(async()=>{const key=keys.value.trim();if(!key)throw Error('Tempel API key dulu.');
-if(!adv.open){const found=/^gsk_/.test(key)?'Groq':/^sk-or-/.test(key)?'OpenRouter':/^AIza/.test(key)?'Gemini':/^sk-ant-/.test(key)?null:/^sk-/.test(key)?'OpenAI':null;
+if(!adv.open){const found=/^gsk_/.test(key)?'Groq':/^sk-or-/.test(key)?'OpenRouter':/^(AIza|AQ\.)/.test(key)?'Gemini':/^sk-ant-/.test(key)?null:/^sk-/.test(key)?'OpenAI':null;
 if(!found){adv.open=true;throw Error('Jenis key tidak dikenali. Pilih Provider atau isi Base URL di Pengaturan lanjutan.');}kind.value=found;preset();}
 if(!model.value.trim()){const {models}=await api('/api/providers/list-models','POST',{baseUrl:url.value.trim(),apiKeys:key});
 const chat=models.filter(m=>!/embed|whisper|tts|audio|image|guard|moderation|realtime|transcri|search|dall|vision|live|instruct/i.test(m));
