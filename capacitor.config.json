@@ -1,0 +1,8 @@
+{
+  "appId": "id.cruxeryy.nexuskira16",
+  "appName": "Kira AI",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}
