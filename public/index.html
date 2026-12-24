@@ -3,8 +3,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
 <style id="boot">html,body{overscroll-behavior-y:contain}html{background:#f7f8ff}@media(prefers-color-scheme:dark){html{background:#0b0c1a}}html:not(.ready) body{visibility:hidden}</style><script>setTimeout(()=>document.documentElement.classList.add("ready"),4000)</script><style>:root{color-scheme:light;--bg:#fafaf6;--card:#fff;--ink:#1d1e17;--mute:#62645a;--line:#dedccb;--soft:#edebdc;--brand:#5f5a24;--on:#fff}
 :root[data-theme=dark]{color-scheme:dark;--bg:#14150f;--card:#1d1e17;--ink:#eeeee4;--mute:#adaf9f;--line:#383a2c;--soft:#2b2d20;--brand:#d3ca72;--on:#1d1e17}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -1014,7 +1014,7 @@ mic.onclick=()=>{if(rec)return rec.stop();
   try{r.start();rec=r;mic.classList.add('rec');}catch{alert('Input suara tidak bisa dimulai.');}};
 $('send').addEventListener('click',()=>rec?.abort());
 })();
-</script><script src="/feature.js"></script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));}</script>
+</script><script src="feature.js"></script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));}</script>
 <script>
 // Koneksi AI: banyak provider, tiap provider bisa punya banyak API key. Key disimpan di perangkat pengguna.
 (()=>{
@@ -1301,4 +1301,30 @@ pre{max-width:100%;overflow-x:auto}.msg{overflow-wrap:anywhere;min-width:0}
 const dark=document.documentElement.dataset.theme==='dark',logo=document.querySelector('.brand-hero .'+(dark?'on-dark':'on-light'));
 if(logo){const i=new Image();i.src=logo.src;i.alt='';d.append(i,document.createElement('i'));document.body.append(d);d.onclick=()=>d.remove();setTimeout(()=>d.remove(),2000);}
 document.documentElement.classList.add('ready');})();
-</script></body></html>
+</script><style id="news-css">
+#news{width:min(360px,88vw);max-height:80vh;border:1px solid var(--line);border-radius:26px;padding:22px;background:var(--card);color:var(--ink);box-shadow:var(--shade)}
+#news::backdrop{background:#0009}#news h3{margin:0 0 4px}#news small{color:var(--mute)}#news ul{padding-left:20px;line-height:1.6;margin:14px 0}
+#news button{width:100%;min-height:48px;border:0;border-radius:99px;background:var(--logo);color:#fff;font-weight:700}
+</style>
+<script id="news-js">
+(()=>{
+// Tiap rilis: ganti VERSI dan DAFTAR ini, lalu upload.
+const VERSI='16.1',TANGGAL='24 Desember 2026',DAFTAR=[
+'Logo dan warna baru Kira AI, dengan animasi pembuka',
+'Pakai API key sendiri, tanpa server',
+'Jawaban berisi kode bisa diunduh sebagai ZIP',
+'Tombol Kantor dan Support di bagian atas',
+'Tampilan lebih ringan dan responsif',
+'Update tampilan langsung di aplikasi'];
+const KEY='kiraVersiDilihat';let seen;try{seen=localStorage.getItem(KEY);}catch{}
+if(seen===VERSI)return;
+const d=document.createElement('dialog');d.id='news';
+const el=(t,x)=>{const n=document.createElement(t);n.textContent=x;return n;};
+const ul=document.createElement('ul');ul.append(...DAFTAR.map(x=>el('li',x)));
+const ok=el('button','Oke, mengerti');ok.type='button';ok.onclick=()=>d.close();
+d.append(el('h3','Apa yang baru'),el('small','Versi '+VERSI+' · '+TANGGAL),ul,ok);
+d.addEventListener('close',()=>{try{localStorage.setItem(KEY,VERSI);}catch{}d.remove();});
+document.body.append(d);setTimeout(()=>d.showModal(),2100);
+})();
+</script>
+</body></html>

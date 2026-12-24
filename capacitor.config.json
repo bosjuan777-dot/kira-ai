@@ -3,6 +3,7 @@
   "appName": "Kira AI",
   "webDir": "public",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "url": "https://bosjuan777-dot.github.io/kira-ai/"
   }
 }
