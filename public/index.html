@@ -240,7 +240,8 @@ async function call(p,key,path,body,signal){
 }
 async function ask(p,path,body,signal){let r;for(const key of p.keys){r=await call(p,key,path,body,signal);if(![401,402,403,429].includes(r.status))break;}return r;}
 window.kira={active:()=>active(),kind,head,gBase,gModel,ask,real};
-const bad=(p,s)=>s===429?'Kuota provider sedang habis. Coba lagi nanti.':s===413?'Permintaan terlalu besar untuk kuota provider ini.':'Provider '+p.name+' gagal (HTTP '+s+'). Periksa key dan nama model.';
+const WHY={401:'Key ditolak. Salin ulang key yang benar, atau buat key baru.',402:'Akun provider ini perlu saldo atau paket aktif. Coba Groq atau Gemini yang punya kuota gratis.',403:'Key ini tidak diizinkan memakai layanan tersebut.',404:'Model tidak ditemukan. Ketuk Ambil daftar model lalu pilih yang lain.'};
+const bad=(p,s)=>WHY[s]?WHY[s]+' (kode '+s+')':s===429?'Kuota provider sedang habis. Coba lagi nanti.':s===413?'Permintaan terlalu besar untuk kuota provider ini.':'Provider '+p.name+' gagal (HTTP '+s+'). Periksa key dan nama model.';
 const opts=(p,messages,max,stream)=>({model:p.model,messages,stream,max_tokens:max,...(/gpt-oss/i.test(p.model)&&{reasoning_effort:'low'})});
 async function chat({provider,messages,max_tokens},signal){
   const list=active();let p=list.find(x=>x.id===provider)||list[0];if(!p)return fail('Belum ada koneksi AI aktif. Tambahkan di Pengaturan.',503);
@@ -1237,7 +1238,7 @@ image:'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4',gear:'M4 8h10M18 8h2M4 16h2M10 16h10M
 text:'M4 6h16M4 12h10M4 18h13',cpu:'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',folder:'M3 6h6l2 2h10v11H3z',dot:'M9 6l6 6-6 6'};
 const svg=(n,c='')=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('class','ic '+c);const p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d',P[n]);s.append(p);return s;};
 const glyph={'×':['x','Hapus'],'✕':['x','Gagal'],'✓':['check','Berhasil'],'☆':['star','Sematkan'],'★':['star','Lepas sematan'],'☰':['menu','Menu'],'◐':['sun','Ganti tema'],'☀':['sun','Ganti tema'],'☾':['sun','Ganti tema'],'+':['plus','Tambah'],'↓':['dl','Turun'],'↑':['up','Kirim'],'←':['dot','Kembali']};
-const rules=[[/^(kecil|sedang|besar)$/i,'text'],[/^singkat$/i,'list'],[/^santai$/i,'chat'],[/^detail$/i,'text'],[/^kantor/i,'office'],[/chat/i,'chat'],[/hapus|berhentikan/i,'trash'],[/simpan|cadangkan/i,'save'],[/daftar model|galeri/i,'image'],[/^tes$/i,'test'],[/matikan|aktifkan/i,'power'],[/pulihkan/i,'up'],[/unduh/i,'dl'],[/key/i,'key'],[/ulangi|coba lagi|urungkan|revisi/i,'retry'],[/pengaturan/i,'gear'],[/tulis/i,'pen'],[/ide/i,'idea'],[/ringkas/i,'text'],[/salin|tersalin|pilih teks/i,'copy'],[/edit|ubah|ekspor/i,'edit'],[/terima|ya$/i,'check'],[/batal|tutup/i,'x'],[/rekrut|tambah|buat/i,'plus'],[/proyek/i,'folder'],[/lihat|pratinjau/i,'test']];
+const rules=[[/^(kecil|sedang|besar)$/i,'text'],[/^singkat$/i,'list'],[/^santai$/i,'chat'],[/^detail$/i,'text'],[/^kantor/i,'office'],[/chat/i,'chat'],[/hapus|berhentikan/i,'trash'],[/simpan|cadangkan/i,'save'],[/daftar model/i,'list'],[/galeri/i,'image'],[/^tes$/i,'test'],[/matikan|aktifkan/i,'power'],[/pulihkan/i,'up'],[/unduh/i,'dl'],[/key/i,'key'],[/ulangi|coba lagi|urungkan|revisi/i,'retry'],[/pengaturan/i,'gear'],[/tulis/i,'pen'],[/ide/i,'idea'],[/ringkas/i,'text'],[/salin|tersalin|pilih teks/i,'copy'],[/edit|ubah|ekspor/i,'edit'],[/terima|ya$/i,'check'],[/batal|tutup/i,'x'],[/rekrut|tambah|buat/i,'plus'],[/proyek/i,'folder'],[/lihat|pratinjau/i,'test']];
 function deco(b){
   if(b.querySelector('svg,canvas,img')||b.matches('[data-accent],.more'))return;
   const t=b.textContent.trim();if(!t)return;
@@ -1414,7 +1415,9 @@ window.fetch=async(u,o={})=>{
 <script id="news-js">
 (()=>{
 // Tiap rilis: ganti VERSI dan DAFTAR ini, lalu upload.
-const VERSI='16.6',TANGGAL='24 Desember 2026',DAFTAR=[
+const VERSI='16.7',TANGGAL='24 Desember 2026',DAFTAR=[
+'Panduan sambungkan AI di halaman awal',
+'Pesan error lebih jelas',
 'Gambar dan berita cukup diketik, tanpa tombol',
 'Pengaturan lebih mudah untuk pemula',
 'Pengaturan baru berbentuk menu daftar',
@@ -1502,5 +1505,16 @@ if(field){const ol=document.createElement('ol');ol.className='guide';for(const t
   const save=[...card.querySelectorAll('button')].find(b=>/Simpan koneksi/.test(b.textContent));if(save)save.textContent='Sambungkan';
   const adv=card.querySelector('.adv>summary');if(adv)adv.textContent='Untuk ahli (boleh dilewati)';}
 document.getElementById('settingsBtn')?.addEventListener('click',()=>{show(false);try{if(ai&&!JSON.parse(localStorage.getItem('kiraProviders')||'[]').length){ai.open=true;setTimeout(()=>root.scrollTop=0,500);}}catch{}});})();
+</script>
+<style id="start-css">#connect{width:min(340px,100%);margin:16px auto 0;padding:14px;border-radius:20px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shade);display:grid;gap:10px;text-align:center;font-size:14px}
+#connect button{min-height:48px;border:0;border-radius:99px;background:var(--logo);color:#fff;font-weight:700}#connect[hidden]{display:none}#chips button>svg{display:none!important}#chips button{flex:1 0 auto!important;padding:0 8px!important;font-size:12.5px!important}</style>
+<script id="start">
+(()=>{const chips=[...document.querySelectorAll('#chips button')];['Buatkan gambar','Berita hari ini','Buat web'].forEach((t,i)=>{const b=chips[i];if(b)b.textContent=t;});
+const w=document.getElementById('welcome');if(!w)return;
+const card=document.createElement('div');card.id='connect';const t=document.createElement('span');t.textContent='Kira belum tersambung ke AI. Sambungkan dulu supaya bisa menjawab.';
+const b=document.createElement('button');b.type='button';b.textContent='Sambungkan AI';card.append(t,b);w.append(card);
+b.onclick=()=>{document.getElementById('settingsBtn').click();};
+const check=()=>{let n=0;try{n=JSON.parse(localStorage.getItem('kiraProviders')||'[]').filter(p=>p.enabled!==false).length;}catch{}card.hidden=n>0;};
+check();document.addEventListener('click',()=>setTimeout(check,300));setInterval(check,2000);})();
 </script>
 </body></html>

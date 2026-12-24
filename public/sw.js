@@ -1,4 +1,4 @@
-const CACHE="nexus-kira16-shell-v38";
+const CACHE="nexus-kira16-shell-v39";
 const CORE=["./","index.html","feature.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png","icons/logo-light.png","icons/logo-dark.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
